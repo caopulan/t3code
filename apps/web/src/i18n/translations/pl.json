@@ -13177,5 +13177,13 @@
   "4845d80ee1fe19a3": "Do ustąpienia problemu",
   "8ecce321b138f497": "Na 1 godzinę",
   "ade891d044b9530c": "Do jutra",
-  "c49a17fe2c9e1346": "Odrzuć powiadomienie"
+  "c49a17fe2c9e1346": "Odrzuć powiadomienie",
+  "da7b7ce233d0e861": "W toku",
+  "5f5a85cede711811": "{count, plural, one {{count} aktywna sesja} few {{count} aktywne sesje} many {{count} aktywnych sesji} other {{count} aktywnej sesji}}",
+  "a90177b7d4660cf1": "Wymaga uwagi",
+  "6f65a36fe8bd1da3": "{count, plural, one {{count} sesja wymaga uwagi} few {{count} sesje wymagają uwagi} many {{count} sesji wymaga uwagi} other {{count} sesji wymaga uwagi}}",
+  "1873c8e36998a324": "Niepowodzenie",
+  "5850d447c13ad0c6": "{count, plural, one {{count} nieudana sesja} few {{count} nieudane sesje} many {{count} nieudanych sesji} other {{count} nieudanej sesji}}",
+  "3a2965095e89f6f3": "Ukończone",
+  "50eaecf39b63ca5b": "{count, plural, one {{count} ukończona sesja} few {{count} ukończone sesje} many {{count} ukończonych sesji} other {{count} ukończonej sesji}}"
 }

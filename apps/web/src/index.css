@@ -686,6 +686,85 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   margin-inline-start: var(--live-activity-focus-width);
 }
 
+@utility sidebar-status-ring {
+  --sidebar-status-ring-color: var(--info);
+  box-shadow:
+    inset 0 0 0 1.5px color-mix(in srgb, var(--sidebar-status-ring-color) 72%, transparent),
+    0 0 8px -2px color-mix(in srgb, var(--sidebar-status-ring-color) 44%, transparent);
+  transition:
+    box-shadow 180ms ease-out,
+    transform 150ms ease-out;
+
+  &[data-status-tone="working"] {
+    --sidebar-status-ring-color: var(--info);
+  }
+
+  &[data-status-tone="attention"] {
+    --sidebar-status-ring-color: var(--warning);
+  }
+
+  &[data-status-tone="failed"] {
+    --sidebar-status-ring-color: var(--error);
+  }
+
+  &[data-status-tone="done"] {
+    --sidebar-status-ring-color: var(--success);
+  }
+
+  &:hover,
+  &[data-popup-open] {
+    box-shadow:
+      inset 0 0 0 1.5px color-mix(in srgb, var(--sidebar-status-ring-color) 92%, transparent),
+      0 0 12px -1px color-mix(in srgb, var(--sidebar-status-ring-color) 66%, transparent);
+  }
+}
+
+@utility sidebar-status-ring-core {
+  background: color-mix(in srgb, var(--sidebar-status-ring-color) 11%, var(--sidebar));
+}
+
+@keyframes sidebar-locate-mark {
+  0% {
+    opacity: 0;
+  }
+  8%,
+  68% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@utility sidebar-locate-mark {
+  --sidebar-locate-color: var(--primary);
+  background: color-mix(in srgb, var(--sidebar-locate-color) 15%, transparent);
+  box-shadow:
+    inset 3px 0 0 0 var(--sidebar-locate-color),
+    inset 0 0 0 1.5px color-mix(in srgb, var(--sidebar-locate-color) 75%, transparent);
+  animation: sidebar-locate-mark 2800ms ease-out forwards;
+
+  &[data-locate-tone="working"] {
+    --sidebar-locate-color: var(--info);
+  }
+
+  &[data-locate-tone="attention"] {
+    --sidebar-locate-color: var(--warning);
+  }
+
+  &[data-locate-tone="failed"] {
+    --sidebar-locate-color: var(--error);
+  }
+
+  &[data-locate-tone="done"] {
+    --sidebar-locate-color: var(--success);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    animation-duration: 1600ms;
+  }
+}
+
 @property --assistant-citation-highlight-opacity {
   syntax: "<number>";
   inherits: true;

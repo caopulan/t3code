@@ -13169,5 +13169,13 @@
   "4845d80ee1fe19a3": "Jusqu’à résolution",
   "8ecce321b138f497": "Pendant 1 heure",
   "ade891d044b9530c": "Jusqu’à demain",
-  "c49a17fe2c9e1346": "Masquer l’avis"
+  "c49a17fe2c9e1346": "Masquer l’avis",
+  "da7b7ce233d0e861": "En cours",
+  "5f5a85cede711811": "{count, plural, one {{count} session en cours} other {{count} sessions en cours}}",
+  "a90177b7d4660cf1": "Attention requise",
+  "6f65a36fe8bd1da3": "{count, plural, one {{count} session requiert votre attention} other {{count} sessions requièrent votre attention}}",
+  "1873c8e36998a324": "Échec",
+  "5850d447c13ad0c6": "{count, plural, one {{count} session en échec} other {{count} sessions en échec}}",
+  "3a2965095e89f6f3": "Terminé",
+  "50eaecf39b63ca5b": "{count, plural, one {{count} session terminée} other {{count} sessions terminées}}"
 }

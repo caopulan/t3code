@@ -13169,5 +13169,13 @@
   "4845d80ee1fe19a3": "Bis es behoben ist",
   "8ecce321b138f497": "Für 1 Stunde",
   "ade891d044b9530c": "Bis morgen",
-  "c49a17fe2c9e1346": "Hinweis ausblenden"
+  "c49a17fe2c9e1346": "Hinweis ausblenden",
+  "da7b7ce233d0e861": "Aktiv",
+  "5f5a85cede711811": "{count, plural, one {{count} aktive Sitzung} other {{count} aktive Sitzungen}}",
+  "a90177b7d4660cf1": "Aufmerksamkeit erforderlich",
+  "6f65a36fe8bd1da3": "{count, plural, one {{count} Sitzung erfordert Aufmerksamkeit} other {{count} Sitzungen erfordern Aufmerksamkeit}}",
+  "1873c8e36998a324": "Fehlgeschlagen",
+  "5850d447c13ad0c6": "{count, plural, one {{count} fehlgeschlagene Sitzung} other {{count} fehlgeschlagene Sitzungen}}",
+  "3a2965095e89f6f3": "Abgeschlossen",
+  "50eaecf39b63ca5b": "{count, plural, one {{count} abgeschlossene Sitzung} other {{count} abgeschlossene Sitzungen}}"
 }

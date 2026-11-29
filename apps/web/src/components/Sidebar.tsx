@@ -239,10 +239,12 @@ import { ProjectFavicon } from "./ProjectFavicon";
 import { deriveProviderEntriesByEnvironment } from "../providerInstances";
 import { useStableCallback } from "../hooks/useStableCallback";
 import {
+  markSidebarRouteRevealed,
   resolveSidebarRouteReveal,
   type SidebarRouteReveal,
   useActiveRowReveal,
 } from "./sidebar/routeReveal";
+import type { SidebarStatusGroupKind } from "./sidebar/sidebarStatusSummary";
 import { stackedThreadToast, toastManager } from "./ui/toast";
 import { titleRegenerationToast } from "./threadTitleRegenerationToast";
 import { copyThreadReference } from "../lib/copyThreadReference";
@@ -624,6 +626,47 @@ function useSidebarThreads(input: {
     toggleProjectFolder: (group: SidebarProjectSnapshot) => {
       const keys = sidebarFolderExpansionKeys(group);
       setProjectExpanded(keys, !resolveProjectExpanded(projectExpandedById, keys));
+    },
+    expandForThread: (threadKey: string, targetThread?: EnvironmentThreadShell) => {
+      const section = sectionByThreadKey.get(threadKey);
+      if (
+        section === "working" ||
+        (section === undefined &&
+          workingShelfEnabled &&
+          targetThread !== undefined &&
+          isThreadWorking(targetThread))
+      ) {
+        if (!workingShelfExpanded) setWorkingShelfExpanded(true);
+      }
+      if (
+        section === "snoozed" ||
+        (section === undefined &&
+          targetThread !== undefined &&
+          effectiveSnoozed(targetThread, { now: partition.snoozeNow }))
+      ) {
+        if (!snoozedShelfExpanded) setSnoozedShelfExpanded(true);
+      }
+      if (
+        section === "settled" ||
+        (section === undefined && targetThread?.settledOverride === "settled")
+      ) {
+        if (!settledShelfExpanded) setSettledShelfExpanded(true);
+      }
+      if (folderGroups !== null && targetThread !== undefined) {
+        const group = folderGroups.find((candidate) =>
+          candidate.memberProjectRefs.some(
+            (ref) =>
+              ref.environmentId === targetThread.environmentId &&
+              ref.projectId === targetThread.projectId,
+          ),
+        );
+        if (group) {
+          const keys = sidebarFolderExpansionKeys(group);
+          if (!resolveProjectExpanded(projectExpandedById, keys)) {
+            setProjectExpanded(keys, true);
+          }
+        }
+      }
     },
     toggleProjectFolderShowAll: (projectKey: string) =>
       setShowAllFolderKeys((current) => {
@@ -1378,6 +1421,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     toggleWorkingShelf,
     projectFolders,
     toggleProjectFolder,
+    expandForThread,
     toggleProjectFolderShowAll,
     renderedSettledThreads,
     visibleSnoozedThreads,
@@ -1561,6 +1605,39 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     setThreadSearchQuery("");
     setSearchHighlightKey(null);
   };
+
+  const [locatedThread, setLocatedThread] = useState<{
+    readonly key: string;
+    readonly token: number;
+    readonly tone: SidebarStatusGroupKind;
+  } | null>(null);
+  const locateTokenRef = useRef(0);
+  const handleLocateHighlightEnd = useStableCallback((token: number) => {
+    setLocatedThread((current) => (current?.token === token ? null : current));
+  });
+  const handleLocateThread = useStableCallback(
+    (threadRef: ScopedThreadRef, tone: SidebarStatusGroupKind) => {
+      const listedRef = resolveListedAncestorThreadRef(threadRef, threads);
+      const targetKey = scopedThreadKey(listedRef);
+      if (threadSearchQuery.length > 0) {
+        clearThreadSearch();
+      }
+      const targetThread = threads.find((candidate) => threadShellKey(candidate) === targetKey);
+      if (
+        targetThread !== undefined &&
+        chosenScopeProjectKeys !== null &&
+        !chosenScopeProjectKeys.has(`${targetThread.environmentId}:${targetThread.projectId}`)
+      ) {
+        setPersistedProjectScopeKeys([]);
+      }
+      expandForThread(targetKey, targetThread);
+      markSidebarRouteRevealed(routeReveal, targetKey);
+      const token = locateTokenRef.current + 1;
+      locateTokenRef.current = token;
+      setLocatedThread({ key: targetKey, token, tone });
+      void navigateToThread(threadRef);
+    },
+  );
   const selectThreadSearchResult = (thread: EnvironmentThreadShell) => {
     const ref = scopeThreadRef(thread.environmentId, thread.id);
     // A row listed for a message match opens find on it, as the palette does.
@@ -3624,6 +3701,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           wokeAt={threadWokeAt(thread, { now: snoozeNow })}
                           isActive={routeRowThreadKey === threadKey}
                           revealRef={routeRowThreadKey === threadKey ? revealActiveRow : undefined}
+                          locateHighlight={locatedThread?.key === threadKey ? locatedThread : null}
+                          onLocateHighlightEnd={
+                            locatedThread?.key === threadKey ? handleLocateHighlightEnd : undefined
+                          }
                           isRouteThread={routeThreadKey === threadKey}
                           readOpensPullRequestsInRightPanel={readOpensPullRequestsInRightPanel}
                           jumpLabel={showJumpHints ? (jumpLabelByKey.get(threadKey) ?? null) : null}
@@ -3884,7 +3965,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ) : null}
         </SidebarGroup>
       </SidebarContent>
-      <SidebarChromeFooter />
+      <SidebarChromeFooter onLocateThread={handleLocateThread} />
     </SidebarFolderDrop>
   );
 }

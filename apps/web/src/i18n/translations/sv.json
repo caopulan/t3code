@@ -13176,5 +13176,13 @@
   "4845d80ee1fe19a3": "Tills det släpper",
   "8ecce321b138f497": "I 1 timme",
   "ade891d044b9530c": "Till i morgon",
-  "c49a17fe2c9e1346": "Avfärda meddelandet"
+  "c49a17fe2c9e1346": "Avfärda meddelandet",
+  "da7b7ce233d0e861": "Arbetar",
+  "5f5a85cede711811": "{count, plural, one {{count} aktiv session} other {{count} aktiva sessioner}}",
+  "a90177b7d4660cf1": "Kräver uppmärksamhet",
+  "6f65a36fe8bd1da3": "{count, plural, one {{count} session kräver uppmärksamhet} other {{count} sessioner kräver uppmärksamhet}}",
+  "1873c8e36998a324": "Misslyckades",
+  "5850d447c13ad0c6": "{count, plural, one {{count} misslyckad session} other {{count} misslyckade sessioner}}",
+  "3a2965095e89f6f3": "Slutförd",
+  "50eaecf39b63ca5b": "{count, plural, one {{count} slutförd session} other {{count} slutförda sessioner}}"
 }

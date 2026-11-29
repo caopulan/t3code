@@ -13169,5 +13169,13 @@
   "4845d80ee1fe19a3": "Até resolver",
   "8ecce321b138f497": "Por 1 hora",
   "ade891d044b9530c": "Até amanhã",
-  "c49a17fe2c9e1346": "Dispensar aviso"
+  "c49a17fe2c9e1346": "Dispensar aviso",
+  "da7b7ce233d0e861": "Em andamento",
+  "5f5a85cede711811": "{count, plural, one {{count} sessão em andamento} other {{count} sessões em andamento}}",
+  "a90177b7d4660cf1": "Requer atenção",
+  "6f65a36fe8bd1da3": "{count, plural, one {{count} sessão requer atenção} other {{count} sessões requerem atenção}}",
+  "1873c8e36998a324": "Falhou",
+  "5850d447c13ad0c6": "{count, plural, one {{count} sessão com falha} other {{count} sessões com falha}}",
+  "3a2965095e89f6f3": "Concluído",
+  "50eaecf39b63ca5b": "{count, plural, one {{count} sessão concluída} other {{count} sessões concluídas}}"
 }

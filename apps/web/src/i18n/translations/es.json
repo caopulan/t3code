@@ -13164,5 +13164,13 @@
   "4845d80ee1fe19a3": "Hasta que se resuelva",
   "8ecce321b138f497": "Durante 1 hora",
   "ade891d044b9530c": "Hasta mañana",
-  "c49a17fe2c9e1346": "Descartar aviso"
+  "c49a17fe2c9e1346": "Descartar aviso",
+  "da7b7ce233d0e861": "En curso",
+  "5f5a85cede711811": "{count, plural, one {{count} sesión en curso} other {{count} sesiones en curso}}",
+  "a90177b7d4660cf1": "Requiere atención",
+  "6f65a36fe8bd1da3": "{count, plural, one {{count} sesión requiere atención} other {{count} sesiones requieren atención}}",
+  "1873c8e36998a324": "Con error",
+  "5850d447c13ad0c6": "{count, plural, one {{count} sesión con error} other {{count} sesiones con error}}",
+  "3a2965095e89f6f3": "Completado",
+  "50eaecf39b63ca5b": "{count, plural, one {{count} sesión completada} other {{count} sesiones completadas}}"
 }

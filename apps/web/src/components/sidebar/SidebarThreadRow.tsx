@@ -139,11 +139,13 @@ import {
 } from "./SidebarThreadHostPressure";
 import { MiddleTruncate } from "../ui/middle-truncate";
 import { ActivityShimmerOverlay } from "../chat/TimelineRowParts";
+import { observeResize } from "~/lib/observeResize";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { useThreadHasUnsentDraft } from "../../composerDraftStore";
 import { ThreadDetailsIssueRows } from "../chat/ThreadDetailsIssueRows";
 import { IssueGlyph, issueStatePresentation } from "../issue/issuePresentation";
 import { useThreadIntentPrefetch } from "./useThreadIntentPrefetch";
+import type { SidebarStatusGroupKind } from "./sidebarStatusSummary";
 
 // The fields thread rows show. Provider status pushes refresh `checkedAt`,
 // status and auth on every provider; leaving those out keeps each
@@ -609,6 +611,11 @@ type SidebarThreadRowProps = {
   isActive: boolean;
   // Set on the active row only; scrolls it into view when a reveal is owed.
   revealRef?: ((row: HTMLElement, threadKey: string) => (() => void) | undefined) | undefined;
+  locateHighlight?:
+    | { readonly token: number; readonly tone: SidebarStatusGroupKind }
+    | null
+    | undefined;
+  onLocateHighlightEnd?: ((token: number) => void) | undefined;
   // Unlike isActive, never true for the ancestor standing in for an open
   // subagent: drafts and PR clicks care about which composer is on screen.
   isRouteThread: boolean;
@@ -730,15 +737,49 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     (threads) => threads.has(thread.id),
   );
   const { leaseLiveStatus, rowRef: leaseRowRef } = useSidebarRowSubscriptionLease(props.isActive);
-  const { revealRef } = props;
+  const { locateHighlight, onLocateHighlightEnd, revealRef } = props;
   const rowRef = (row: HTMLElement | null) => {
-    const stopReveal = row === null ? undefined : revealRef?.(row, threadKey);
+    const stopReveal =
+      row === null || locateHighlight != null ? undefined : revealRef?.(row, threadKey);
     const releaseLease = leaseRowRef(row);
     if (!stopReveal) return releaseLease;
     return () => {
       stopReveal();
       releaseLease?.();
     };
+  };
+  const locateMarkRef = (node: HTMLSpanElement | null) => {
+    const row = node?.parentElement;
+    if (!row) return undefined;
+    const scrollLocatedRow = () => {
+      const reducedMotion =
+        typeof window !== "undefined" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const behavior: ScrollBehavior = reducedMotion ? "auto" : "smooth";
+      const viewport = row.closest<HTMLElement>('[data-slot="scroll-area-viewport"]');
+      if (viewport) {
+        const vpRect = viewport.getBoundingClientRect();
+        const rowRect = row.getBoundingClientRect();
+        const targetTop =
+          viewport.scrollTop + (rowRect.top - vpRect.top) - (vpRect.height - rowRect.height) / 2;
+        viewport.scrollTo({
+          top: Math.max(0, targetTop),
+          behavior,
+        });
+      } else {
+        row.scrollIntoView({ behavior, block: "center" });
+      }
+    };
+    if (row.getClientRects().length === 0) {
+      const stopWaiting = observeResize(row, () => {
+        if (row.getClientRects().length === 0) return;
+        stopWaiting();
+        scrollLocatedRow();
+      });
+      return stopWaiting;
+    }
+    scrollLocatedRow();
+    return undefined;
   };
   const isRegeneratingTitle = thread.titleRegeneration != null;
   const localLastVisitedAt = useUiStateStore((state) => state.threadLastVisitedAtById[threadKey]);
@@ -1361,6 +1402,18 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     </span>
   ) : null;
 
+  const locateMark = locateHighlight ? (
+    <span
+      key={locateHighlight.token}
+      ref={locateMarkRef}
+      aria-hidden
+      data-testid="sidebar-locate-mark"
+      data-locate-tone={locateHighlight.tone}
+      onAnimationEnd={() => onLocateHighlightEnd?.(locateHighlight.token)}
+      className="sidebar-locate-mark pointer-events-none absolute inset-0 z-20 rounded-md"
+    />
+  ) : null;
+
   if (variant !== "card") {
     const multiline = variant === "folder-multiline";
     const inFolder = variant === "folder" || multiline;
@@ -1385,6 +1438,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               tabIndex={0}
               data-sidebar-row={threadKey}
               data-sidebar-parent={props.navigationParent}
+              data-sidebar-located={locateHighlight?.tone}
               aria-label={accessibility.label}
               aria-current={accessibility.current}
               data-testid={inFolder ? "sidebar-row-folder" : "sidebar-row-slim"}
@@ -1407,6 +1461,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
             />
           }
         >
+          {locateMark}
           {/* `contents` keeps one-line rows a single flex row. */}
           <div className={multiline ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
             {inFolder ? null : (
@@ -1600,6 +1655,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
             tabIndex={0}
             data-sidebar-row={threadKey}
             data-sidebar-parent={props.navigationParent}
+            data-sidebar-located={locateHighlight?.tone}
             aria-label={accessibility.label}
             aria-current={accessibility.current}
             data-testid="sidebar-row-card"
@@ -1615,6 +1671,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
           />
         }
       >
+        {locateMark}
         <div
           className={cn(
             "relative z-10 h-[4.875rem] px-(--sidebar-row-content-inset) py-(--sidebar-content-inset)",
