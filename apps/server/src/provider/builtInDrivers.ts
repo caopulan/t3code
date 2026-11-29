@@ -1,5 +1,6 @@
 import {
   AcpRegistryDriver,
+  withKimiCodeRegionEnvironment,
   type AcpRegistryDriverEnv,
 } from "@t3tools/provider-acp-registry/server";
 import { AntigravityDriver, type AntigravityDriverEnv } from "./Drivers/AntigravityDriver.ts";
@@ -41,7 +42,11 @@ export const BUILT_IN_DRIVERS: ReadonlyArray<AnyProviderDriver<BuiltInDriversEnv
   KiroDriver,
   PiDriver,
   MuseDriver,
-  AcpRegistryDriver,
+  {
+    ...AcpRegistryDriver,
+    create: (input: Parameters<typeof AcpRegistryDriver.create>[0]) =>
+      AcpRegistryDriver.create(withKimiCodeRegionEnvironment(input)),
+  },
 ];
 
 export type BuiltInUsageReadersEnv =

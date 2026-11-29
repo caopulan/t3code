@@ -54,6 +54,21 @@ export const AcpRegistrySettings = makeProviderSettingsSchema(
         providerSettingsForm: { placeholder: "auto", clearWhenEmpty: "omit" },
       }),
     ),
+    loginRegion: Schema.Literals(["auto", "mainland-cn", "global"]).pipe(
+      Schema.withDecodingDefault(Effect.succeed("auto")),
+      Schema.annotateKey({
+        title: "Kimi login region",
+        description: "Used when signing in or changing account.",
+        providerSettingsForm: {
+          control: "select",
+          options: [
+            { value: "auto", label: "Automatic" },
+            { value: "mainland-cn", label: "China (kimi.com)" },
+            { value: "global", label: "Global (kimi.ai)" },
+          ],
+        },
+      }),
+    ),
     distribution: AcpRegistryDistributionPreference.pipe(
       Schema.withDecodingDefault(Effect.succeed("auto")),
       Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
@@ -64,7 +79,7 @@ export const AcpRegistrySettings = makeProviderSettingsSchema(
     ),
   },
   {
-    order: ["source", "agentId", "commandPath", "authMethodId"],
+    order: ["source", "agentId", "commandPath", "authMethodId", "loginRegion"],
   },
 );
 export type AcpRegistrySettings = typeof AcpRegistrySettings.Type;

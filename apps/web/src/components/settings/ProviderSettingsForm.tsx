@@ -245,6 +245,10 @@ const PACKAGE_FIELD_TEXT: ReadonlyMap<string, string> = new Map([
   ["e.g. --chrome", msg("e.g. --chrome")],
   ["e.g. 300000", msg("e.g. 300000")],
   ["Optional", msg("Optional", { $context: "placeholder of an optional settings field" })],
+  ["Kimi login region", msg("Kimi login region")],
+  ["Used when signing in or changing account.", msg("Used when signing in or changing account.")],
+  ["China (kimi.com)", msg("China (kimi.com)")],
+  ["Global (kimi.ai)", msg("Global (kimi.ai)")],
   ["Automatic", msg("Automatic", { $context: "placeholder, chosen automatically when empty" })],
   ["Registry default", msg("Registry default")],
   ["When you return", msg("When you return")],
@@ -288,6 +292,9 @@ export function deriveProviderSettingsFields(
   const isLocalAcp =
     definition.driverKind === "acpRegistry" &&
     readProviderConfigString(value, "source") === "local";
+  const isKimiAcp =
+    definition.driverKind === "acpRegistry" &&
+    readProviderConfigString(value, "agentId") === "kimi-code";
   const schemaAnnotation = readProviderSettingsFormSchemaAnnotation(definition);
   const orderedKeys = new Map(
     (schemaAnnotation.order ?? []).map((key, index) => [key, index] as const),
@@ -306,6 +313,7 @@ export function deriveProviderSettingsFields(
       const fieldSchema = definition.settingsSchema.fields[key]!;
       const formAnnotation = readProviderSettingsFormAnnotation(fieldSchema);
       if (formAnnotation.hidden) return [];
+      if (key === "loginRegion" && !isKimiAcp) return [];
       const visibleWhen = formAnnotation.visibleWhen;
       const controller =
         visibleWhen === undefined ? undefined : definition.settingsSchema.fields[visibleWhen.field];

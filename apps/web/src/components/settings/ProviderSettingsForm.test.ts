@@ -87,6 +87,29 @@ describe("ProviderSettingsForm helpers", () => {
     expect(keysFor()).toEqual(["authMethod", "apiKey", "gcpProject", "gcpLocation", "binaryPath"]);
   });
 
+  it("offers the login region only for Kimi registry accounts", () => {
+    const acp = providerClients.get(ProviderDriverKind.make("acpRegistry"));
+    expect(acp).toBeDefined();
+
+    const kimiFields = deriveProviderSettingsFields(acp!, { agentId: "kimi-code" });
+    const region = kimiFields.find((field) => field.key === "loginRegion");
+    expect(region?.options?.map((option) => option.value)).toEqual([
+      "auto",
+      "mainland-cn",
+      "global",
+    ]);
+    expect(region?.options?.map((option) => option.label)).toEqual([
+      "Automatic",
+      "China (kimi.com)",
+      "Global (kimi.ai)",
+    ]);
+    expect(
+      deriveProviderSettingsFields(acp!, { agentId: "kilo" }).some(
+        (field) => field.key === "loginRegion",
+      ),
+    ).toBe(false);
+  });
+
   it("does not store a text value its field's schema rejects", () => {
     const claude = providerClients.get(ProviderDriverKind.make("claudeAgent"));
     expect(claude).toBeDefined();
