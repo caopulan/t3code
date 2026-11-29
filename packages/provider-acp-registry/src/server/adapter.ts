@@ -195,8 +195,10 @@ export const makeAcpRegistryAdapterV2 = Effect.fn("makeAcpRegistryAdapterV2")(fu
     yield* Effect.serviceOption(AcpRegistryRuntimeCoordinator.AcpRegistryRuntimeCoordinator),
   );
   const registryAgentId = options.settings.source === "local" ? "" : options.settings.agentId;
-  const startupKey =
-    options.settings.source === "local" ? `local:${options.instanceId}` : registryAgentId;
+  const startupKey = AcpRegistryRuntimeCoordinator.acpRegistryAccountKey(
+    options.settings,
+    options.instanceId,
+  );
   const isDevin = registryAgentId === "devin";
   const isAntigravityCli =
     options.settings.source === "local" &&

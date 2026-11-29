@@ -1,5 +1,6 @@
 import {
   AcpRegistryDriver,
+  withKimiCodeAccountHome,
   type AcpRegistryDriverEnv,
 } from "@t3tools/provider-acp-registry/server";
 import { AntigravityDriver, type AntigravityDriverEnv } from "./Drivers/AntigravityDriver.ts";
@@ -16,6 +17,7 @@ import type {
   ProviderUsageReaderEnv,
 } from "@t3tools/provider-core/server/driver";
 import { KiroDriver, type KiroDriverEnv } from "@t3tools/provider-kiro/server";
+import * as Effect from "effect/Effect";
 
 export type BuiltInDriversEnv =
   | AcpRegistryDriverEnv
@@ -41,7 +43,15 @@ export const BUILT_IN_DRIVERS: ReadonlyArray<AnyProviderDriver<BuiltInDriversEnv
   KiroDriver,
   PiDriver,
   MuseDriver,
-  AcpRegistryDriver,
+  {
+    ...AcpRegistryDriver,
+    create: Effect.fn("AcpRegistry.createWithAccountHome")(function* (
+      input: Parameters<typeof AcpRegistryDriver.create>[0],
+    ) {
+      const accountInput = yield* withKimiCodeAccountHome(input);
+      return yield* AcpRegistryDriver.create(accountInput);
+    }),
+  },
 ];
 
 export type BuiltInUsageReadersEnv =

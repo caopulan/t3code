@@ -28,7 +28,10 @@ import { Alert, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import { ScrollArea } from "../ui/scroll-area";
-import { isConfiguredAcpRegistryAgent } from "./AddProviderInstanceDialog.logic";
+import {
+  isConfiguredAcpRegistryAgent,
+  supportsMultipleAcpRegistryAccounts,
+} from "./AddProviderInstanceDialog.logic";
 import { ProviderDriverKind } from "@t3tools/contracts";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { providerClients } from "./providerDriverMeta";
@@ -265,7 +268,10 @@ export function AcpRegistrySearchStep({
               {results.map((agent) => (
                 <AcpRegistryAgentRow
                   agent={agent}
-                  alreadyAdded={isConfiguredAcpRegistryAgent(providerInstances, agent.id)}
+                  alreadyAdded={
+                    !supportsMultipleAcpRegistryAccounts(agent.id) &&
+                    isConfiguredAcpRegistryAgent(providerInstances, agent.id)
+                  }
                   canAdd={canManageProviders && preparingId === null}
                   isPreparing={preparingId === agent.id}
                   key={agent.id}

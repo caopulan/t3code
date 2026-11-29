@@ -66,9 +66,11 @@ const gemini: AcpRegistrySearchAgent = {
 
 function Step({
   configured = false,
+  configuredAgentId = "gemini",
   onPrepared = vi.fn(),
 }: {
   readonly configured?: boolean;
+  readonly configuredAgentId?: string;
   readonly onPrepared?: (agent: AcpRegistrySearchAgent) => void;
 }) {
   const registry = useAcpRegistrySearch(environmentId, true);
@@ -81,7 +83,7 @@ function Step({
           ? {
               acpRegistry_gemini: {
                 driver: ProviderDriverKind.make("acpRegistry"),
-                config: { agentId: "gemini" },
+                config: { agentId: configuredAgentId },
               },
             }
           : {}
@@ -116,6 +118,28 @@ it("rechecks the grant before preparing an agent", async () => {
 
   expect(state.prepare).not.toHaveBeenCalled();
   expect(onPrepared).not.toHaveBeenCalled();
+});
+
+it("allows adding another Kimi account after the first one", async () => {
+  setup();
+  const kimi = { ...gemini, id: "kimi-code", name: "Kimi Code" };
+  state.result = { agents: [kimi] };
+  state.prepare.mockResolvedValue({
+    _tag: "Success",
+    value: { agentId: "kimi-code", version: "2.8.1", distribution: "npx", prepared: true },
+  });
+  const onPrepared = vi.fn();
+  await using _screen = await render(
+    <Step configured configuredAgentId="kimi-code" onPrepared={onPrepared} />,
+  );
+
+  const add = page.getByRole("button", { name: "Add Kimi Code" });
+  await expect.element(add).toBeEnabled();
+  await add.click();
+
+  await vi.waitFor(() => {
+    expect(onPrepared).toHaveBeenCalledWith(expect.objectContaining({ id: "kimi-code" }));
+  });
 });
 
 it("bounds pasted registry searches before debounce and submission", async () => {

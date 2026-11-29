@@ -52,11 +52,15 @@ export function updateProviderIdentityDraft(
   };
 }
 
-export function isConfiguredAcpRegistryAgent(
+export function supportsMultipleAcpRegistryAccounts(agentId: string): boolean {
+  return agentId === "kimi-code";
+}
+
+export function configuredAcpRegistryAgentCount(
   instances: Readonly<Record<string, { readonly driver: string; readonly config?: unknown }>>,
   agentId: string,
-): boolean {
-  return Object.values(instances).some((instance) => {
+): number {
+  return Object.values(instances).filter((instance) => {
     if (
       instance.driver !== "acpRegistry" ||
       !instance.config ||
@@ -66,7 +70,14 @@ export function isConfiguredAcpRegistryAgent(
     }
     const config = instance.config as Record<string, unknown>;
     return config.source !== "local" && config.agentId === agentId;
-  });
+  }).length;
+}
+
+export function isConfiguredAcpRegistryAgent(
+  instances: Readonly<Record<string, { readonly driver: string; readonly config?: unknown }>>,
+  agentId: string,
+): boolean {
+  return configuredAcpRegistryAgentCount(instances, agentId) > 0;
 }
 
 export function resolveWizardNavigation(

@@ -222,7 +222,7 @@ const makeHarness = (
     };
   }).pipe(Effect.provideService(AcpRegistrySupport.AcpRegistryCatalog, catalog));
 
-it.effect("keeps local credentials separate from a matching registry agent ID", () =>
+it.effect("keeps local and isolated Kimi credentials separate from the shared agent login", () =>
   Effect.gen(function* () {
     const registry = yield* makeHarness(browserMethod);
     const local = yield* makeHarness(
@@ -231,6 +231,12 @@ it.effect("keeps local credentials separate from a matching registry agent ID", 
       decodeSettings({ source: "local", commandPath: "/different/agent" }),
       ProviderInstanceId.make("test-agent"),
     );
+    const isolatedKimi = yield* makeHarness(
+      browserMethod,
+      false,
+      decodeSettings({ agentId: "kimi-code", homeMode: "isolated" }),
+      ProviderInstanceId.make("kimi_work"),
+    );
     assert.deepEqual(registry.controller.credentialBinding, {
       owner: "provider",
       key: "acp:test-agent",
@@ -238,6 +244,10 @@ it.effect("keeps local credentials separate from a matching registry agent ID", 
     assert.deepEqual(local.controller.credentialBinding, {
       owner: "provider",
       key: "acp:local:test-agent",
+    });
+    assert.deepEqual(isolatedKimi.controller.credentialBinding, {
+      owner: "provider",
+      key: "acp:kimi-code:instance:kimi_work",
     });
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );

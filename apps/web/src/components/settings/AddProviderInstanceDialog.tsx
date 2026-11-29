@@ -51,8 +51,10 @@ import {
   ADD_PROVIDER_WIZARD_STEPS,
   ACP_REGISTRY_WIZARD_STEPS,
   LOCAL_ACP_WIZARD_STEPS,
+  configuredAcpRegistryAgentCount,
   resolveAcpRegistryWizardNavigation,
   resolveWizardNavigation,
+  supportsMultipleAcpRegistryAccounts,
   updateProviderIdentityDraft,
   type ProviderIdentityDraft,
   type WizardNavigation,
@@ -316,7 +318,14 @@ export function AddProviderInstanceDialog({
 
   const handleAcpPrepared = (agent: AcpRegistrySearchAgent) => {
     setDriver(ACP_REGISTRY_DRIVER_KIND);
-    const nextLabel = agent.name;
+    const existingAccountCount = configuredAcpRegistryAgentCount(
+      settings.providerInstances ?? {},
+      agent.id,
+    );
+    const nextLabel =
+      supportsMultipleAcpRegistryAccounts(agent.id) && existingAccountCount > 0
+        ? `${agent.name} ${existingAccountCount + 1}`
+        : agent.name;
     const registryIconUrl = resolveOfficialAcpRegistryIconUrl(agent.icon);
     const nextInstanceId = deriveAvailableInstanceId(
       (candidateLabel) => deriveInstanceId(ACP_REGISTRY_DRIVER_KIND, candidateLabel),
@@ -388,10 +397,16 @@ export function AddProviderInstanceDialog({
     setHasAttemptedSubmit(true);
     if (instanceIdError !== null || (isAcpRegistry && acpSelectionError !== null)) return;
 
-    const config =
+    const draftConfig =
       driver === "codex"
         ? { ...configByDriver[driver], setupMode: "existing" }
         : (configByDriver[driver] ?? {});
+    const needsIsolatedKimiHome =
+      driver === ACP_REGISTRY_DRIVER_KIND &&
+      draftConfig.source !== "local" &&
+      draftConfig.agentId === "kimi-code" &&
+      configuredAcpRegistryAgentCount(settings.providerInstances ?? {}, "kimi-code") > 0;
+    const config = needsIsolatedKimiHome ? { ...draftConfig, homeMode: "isolated" } : draftConfig;
     const hasConfig = Object.keys(config).length > 0;
     const normalizedAccentColor = normalizeProviderAccentColor(accentColor);
 

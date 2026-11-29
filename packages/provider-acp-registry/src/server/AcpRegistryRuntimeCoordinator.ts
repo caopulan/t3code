@@ -15,7 +15,18 @@ import * as Ref from "effect/Ref";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
+import type { AcpRegistrySettings } from "../settings.ts";
 import type { AcpRegistryAvailableCommands, AcpRegistryLiveConfiguration } from "./probe.ts";
+
+export function acpRegistryAccountKey(
+  settings: AcpRegistrySettings,
+  instanceId: ProviderInstanceId,
+): string {
+  if (settings.source === "local") return `local:${instanceId}`;
+  return settings.homeMode === "isolated"
+    ? `${settings.agentId}:instance:${instanceId}`
+    : settings.agentId;
+}
 
 interface AvailableCommandsUpdate {
   readonly instanceId: ProviderInstanceId;

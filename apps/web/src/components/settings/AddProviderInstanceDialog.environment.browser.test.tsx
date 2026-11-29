@@ -27,6 +27,7 @@ const preparedAgent = vi.hoisted((): AcpRegistrySearchAgent => ({
   distribution: "binary",
   integrity: "sha256",
 }));
+const defaultPreparedAgent = { ...preparedAgent };
 
 vi.mock(import("@t3tools/client-runtime/state/runtime"), async (original) => ({
   ...(await original()),
@@ -59,7 +60,7 @@ vi.mock(import("./AcpRegistrySearchStep"), async (original) => ({
   }) => (
     <div>
       <button type="button" onClick={() => props.onPrepared(preparedAgent)}>
-        Use Kilo Code
+        Use {preparedAgent.name}
       </button>
       <button type="button" onClick={props.onManualConfiguration}>
         Enter registry agent
@@ -141,6 +142,7 @@ async function prepareCodexInstance() {
 
 function setup() {
   actions.canManageProviders = true;
+  Object.assign(preparedAgent, defaultPreparedAgent);
   actions.toast.mockReset();
   actions.onOpenChange.mockReset();
   settingsHooks.read.mockReset().mockReturnValue({ providerInstances: {} });
@@ -242,6 +244,44 @@ describe("AddProviderInstanceDialog environment routing", () => {
     expect(settingsHooks.mutate).toHaveBeenCalledTimes(1);
     await click("Finish sign-in");
     expect(actions.onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it("creates an additional Kimi account with its own isolated home", async () => {
+    setup();
+    Object.assign(preparedAgent, {
+      id: "kimi-code",
+      name: "Kimi Code",
+      icon: null,
+    });
+    settingsHooks.read.mockReturnValue({
+      providerInstances: {
+        acpRegistry_kimi_code: {
+          driver: "acpRegistry",
+          enabled: true,
+          config: { agentId: "kimi-code" },
+        },
+      },
+    });
+    await using _screen = await render(dialog());
+    await click("Show more");
+    await click("Use Kimi Code");
+    await click("Continue to sign-in");
+
+    expect(settingsHooks.mutate).toHaveBeenCalledWith({
+      operation: "create",
+      instanceId: "acpRegistry_kimi_code_2",
+      instance: {
+        driver: "acpRegistry",
+        enabled: true,
+        displayName: "Kimi Code 2",
+        config: {
+          agentId: "kimi-code",
+          distribution: "auto",
+          homeMode: "isolated",
+        },
+      },
+    });
+    expect(signInStep()?.textContent).toContain("remote-device/acpRegistry_kimi_code_2");
   });
 
   it("creates a local command in the selected environment without a sign-in step", async () => {
