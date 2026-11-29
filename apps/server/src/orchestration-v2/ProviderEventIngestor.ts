@@ -702,16 +702,17 @@ export const layer: Layer.Layer<
               const reported = (yield* agentScope.oomKilled(input.threadId))
                 ? { ...input.event.failure, message: "Killed: out of memory.", code: "oom_kill" }
                 : input.event.failure;
-              // A proxied CLI can drop the reset time; the hub still knows when its pool refills.
-              const endpoint =
+              // A proxied CLI or quota-backed provider can omit the reset time; look it up from its quota source.
+              const instance =
                 reported.class === "usage_limit" && reported.resetAt == null
-                  ? (yield* Effect.flatMap(
-                      instances.getInstance(input.providerInstanceId),
-                      (instance) => instance?.snapshot.getSnapshot ?? Effect.undefined,
-                    ))?.auth.endpoint
+                  ? yield* instances.getInstance(input.providerInstanceId)
                   : undefined;
-              const hubResetAt =
-                endpoint === undefined
+              const endpoint =
+                instance === undefined
+                  ? undefined
+                  : (yield* instance.snapshot.getSnapshot)?.auth.endpoint;
+              const fallbackResetAt =
+                endpoint === undefined && instance?.quotaSource === undefined
                   ? null
                   : yield* Effect.gen(function* () {
                       // The failing run's model, which may differ from a selection changed mid-turn.
@@ -728,10 +729,17 @@ export const layer: Layer.Layer<
                     }).pipe(
                       Effect.orElseSucceed(() => null),
                       Effect.flatMap((model) =>
-                        usageLimitResets.resetAt(input.event.driver, endpoint, model),
+                        endpoint !== undefined
+                          ? usageLimitResets.resetAt(input.event.driver, endpoint, model)
+                          : (usageLimitResets.providerResetAt?.(
+                              input.providerInstanceId,
+                              model,
+                              reported.message,
+                            ) ?? Effect.succeed(null)),
                       ),
                     );
-              const failure = hubResetAt === null ? reported : { ...reported, resetAt: hubResetAt };
+              const failure =
+                fallbackResetAt === null ? reported : { ...reported, resetAt: fallbackResetAt };
               return [
                 ...dismissed,
                 yield* makeDomainEvent(input, {

@@ -108,6 +108,13 @@ export function collectLimitNotices(
       if (notice) notices.add(`${label(environmentLabel, name)}: ${notice}`);
     }
     for (const source of presentation.serverConfig?.usageLimitSources ?? []) {
+      if (source.kind === "provider") {
+        for (const account of source.accounts) {
+          const notice = limitsNotice(account.usageLimits, resolve);
+          if (notice) notices.add(`${label(environmentLabel, source.label)}: ${notice}`);
+        }
+        continue;
+      }
       if (source.error) {
         notices.add(`${label(environmentLabel, source.label)}: ${source.error}`);
       } else if (source.accounts.length === 0 && source.unreadProviders?.length) {

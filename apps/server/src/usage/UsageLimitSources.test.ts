@@ -2,6 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it } from "@effect/vitest";
 import {
   ProviderDriverKind,
+  ProviderInstanceId,
   SecretProviderId,
   ServerConfigStreamEvent,
   UsageLimitSourceId,
@@ -21,12 +22,17 @@ import { HttpClient, HttpClientResponse } from "effect/http";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as UsageLimitSources from "./UsageLimitSources.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+
+const makeSources = UsageLimitSources.make.pipe(
+  Effect.provide(ProviderInstanceRegistry.layer<never>({ drivers: [], configMap: {} })),
+);
 
 const encodeConfigEvent = Schema.encodeSync(ServerConfigStreamEvent);
 
 it.effect("keeps malformed source URLs encodable for config subscribers", () =>
   Effect.gen(function* () {
-    const sources = yield* UsageLimitSources.make;
+    const sources = yield* makeSources;
     yield* sources.refresh;
     const snapshots = yield* sources.current;
     expect(snapshots.map((source) => source.label)).toEqual([
@@ -142,7 +148,7 @@ it.effect("publishes validated HTTP quotas as display-only accounts", () => {
     }),
   );
   return Effect.gen(function* () {
-    const sources = yield* UsageLimitSources.make;
+    const sources = yield* makeSources;
     yield* sources.refresh;
     const [snapshot] = yield* sources.current;
     expect(snapshot).toMatchObject({ kind: "http", accounts: [], quotaAccounts: accounts });
@@ -192,7 +198,7 @@ it.effect("reads a management key from its secret provider", () => {
     reference,
   });
   return Effect.gen(function* () {
-    const sources = yield* UsageLimitSources.make;
+    const sources = yield* makeSources;
     const snapshots = yield* sources.streamChanges.pipe(
       Stream.filter((next) => next.length > 0),
       Stream.runHead,
@@ -256,7 +262,7 @@ it.effect("keeps an account's last good reading when the hub's next read of it i
   let workspace = "account-a";
   let listsIdentity = true;
   const readAccount = Effect.gen(function* () {
-    const sources = yield* UsageLimitSources.make;
+    const sources = yield* makeSources;
     return Effect.gen(function* () {
       yield* sources.refresh;
       const [source] = yield* sources.current;
@@ -521,5 +527,221 @@ it.effect("the reset fallback refreshes its hub, and a stalled hub cannot hold t
     const stalled = yield* Effect.forkChild(lookup);
     yield* TestClock.adjust("5 seconds");
     expect(yield* Fiber.join(stalled)).toBeNull();
+  }),
+);
+
+it("resolves provider quota source reset times from exhausted or named windows", () => {
+  const kimiId = ProviderInstanceId.make("kimi_code_1");
+  const kimiSource = (
+    windows: ReadonlyArray<ServerProviderUsageWindow>,
+  ): UsageLimitSourceSnapshot => ({
+    id: UsageLimitSourceId.make(`provider:${kimiId}`),
+    kind: "provider",
+    providerInstanceId: kimiId,
+    label: "Kimi Code",
+    checkedAt: at(0),
+    accounts: [
+      {
+        id: kimiId,
+        driver: ProviderDriverKind.make("kimi"),
+        usageLimits: { checkedAt: at(0), windows },
+      },
+    ],
+  });
+  const fiveHour = (usedPercent: number, hours = 3): ServerProviderUsageWindow => ({
+    id: "limit5h",
+    kind: "session",
+    label: "5-hour",
+    usedPercent,
+    resetsAt: at(hours),
+    windowDurationMins: 300,
+  });
+  const weekly = (usedPercent: number, hours = 24): ServerProviderUsageWindow => ({
+    id: "limit7d",
+    kind: "weekly",
+    label: "Weekly",
+    usedPercent,
+    resetsAt: at(hours),
+    windowDurationMins: 10_080,
+  });
+
+  expect(
+    UsageLimitSources.providerSourceResetAt(
+      [kimiSource([fiveHour(100, 3), weekly(15, 24)])],
+      kimiId,
+      "kimi-code/k3.1-pro",
+      NOW,
+    ),
+  ).toBe(at(3));
+  expect(
+    UsageLimitSources.providerSourceResetAt(
+      [kimiSource([fiveHour(100, 3), weekly(100, 24)])],
+      kimiId,
+      "kimi-code/k3.1-pro",
+      NOW,
+    ),
+  ).toBe(at(24));
+  expect(
+    UsageLimitSources.providerSourceResetAt(
+      [kimiSource([fiveHour(99, 3), weekly(15, 24)])],
+      kimiId,
+      "kimi-code/k3.1-pro",
+      NOW,
+      "You've reached your 5-hour usage limit.",
+    ),
+  ).toBe(at(3));
+  expect(
+    UsageLimitSources.providerSourceResetAt(
+      [kimiSource([fiveHour(20, 3), weekly(15, 24)])],
+      kimiId,
+      "kimi-code/k3.1-pro",
+      NOW,
+      "Rate limit exceeded.",
+    ),
+  ).toBeNull();
+});
+
+it.effect("provider reset fallback refreshes stale quota sources and reuses fresh spent ones", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(NOW);
+    const kimiId = ProviderInstanceId.make("kimi_code_1");
+    const makeKimiSnapshot = (
+      usedPercent: number,
+      checkedAt: string,
+    ): UsageLimitSourceSnapshot => ({
+      id: UsageLimitSourceId.make(`provider:${kimiId}`),
+      kind: "provider",
+      providerInstanceId: kimiId,
+      label: "Kimi Code",
+      checkedAt,
+      accounts: [
+        {
+          id: kimiId,
+          driver: ProviderDriverKind.make("kimi"),
+          usageLimits: {
+            checkedAt,
+            windows: [
+              {
+                id: "limit5h",
+                kind: "session",
+                label: "5-hour",
+                usedPercent,
+                resetsAt: at(4),
+                windowDurationMins: 300,
+              },
+            ],
+          },
+        },
+      ],
+    });
+    let current: ReadonlyArray<UsageLimitSourceSnapshot> = [makeKimiSnapshot(98, at(0))];
+    let refreshes = 0;
+    let refreshProvider: Effect.Effect<void> = Effect.sync(() => {
+      refreshes += 1;
+      current = [makeKimiSnapshot(100, at(0))];
+    });
+    const providerLayer = UsageLimitSources.layerResetFallback.pipe(
+      Layer.provide(
+        Layer.mock(UsageLimitSources.UsageLimitSources)({
+          current: Effect.sync(() => current),
+          refreshProvider: () => Effect.suspend(() => refreshProvider),
+        }),
+      ),
+    );
+    const lookupGeneric = UsageLimitSources.UsageLimitResetFallback.pipe(
+      Effect.flatMap(
+        (fallback) =>
+          fallback.providerResetAt?.(kimiId, "kimi-code/k3.1-pro") ?? Effect.succeed(null),
+      ),
+      Effect.provide(providerLayer),
+    );
+    const lookup = UsageLimitSources.UsageLimitResetFallback.pipe(
+      Effect.flatMap(
+        (fallback) =>
+          fallback.providerResetAt?.(
+            kimiId,
+            "kimi-code/k3.1-pro",
+            "You've reached your 5-hour usage limit.",
+          ) ?? Effect.succeed(null),
+      ),
+      Effect.provide(providerLayer),
+    );
+    expect(yield* lookupGeneric).toBe(at(4));
+    expect(refreshes).toBe(1);
+    expect(yield* lookup).toBe(at(4));
+    expect(refreshes).toBe(1);
+    current = [];
+    refreshProvider = Effect.never;
+    const stalled = yield* Effect.forkChild(lookup);
+    yield* TestClock.adjust("10 seconds");
+    expect(yield* Fiber.join(stalled)).toBeNull();
+  }),
+);
+
+it.effect("refreshProvider invalidates and publishes a provider's quota source snapshot", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(NOW);
+    const kimiId = ProviderInstanceId.make("kimi_code_refresh");
+    let invalidated = 0;
+    let usedPercent = 95;
+    const providerInstance = {
+      instanceId: kimiId,
+      driverKind: ProviderDriverKind.make("acpRegistry"),
+      enabled: true,
+      displayName: "Kimi Code",
+      quotaSource: {
+        driver: ProviderDriverKind.make("kimi"),
+        label: "Kimi Code",
+        invalidate: Effect.sync(() => {
+          invalidated += 1;
+          usedPercent = 100;
+        }),
+        read: Effect.sync(() => ({
+          checkedAt: at(0),
+          windows: [
+            {
+              id: "limit5h",
+              kind: "session" as const,
+              label: "5-hour",
+              usedPercent,
+              resetsAt: at(5),
+              windowDurationMins: 300,
+            },
+          ],
+        })),
+      },
+    };
+    const sources = yield* UsageLimitSources.make.pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
+            listInstances: Effect.succeed([providerInstance as never]),
+            getInstance: (id) =>
+              Effect.succeed(id === kimiId ? (providerInstance as never) : undefined),
+            streamChanges: Stream.empty,
+          }),
+          Layer.mock(ServerSettings.ServerSettingsService)({
+            getSettings: Effect.succeed({
+              usageLimitSources: {},
+            } as never),
+            streamChanges: Stream.empty,
+          }),
+          Layer.mock(SecretResolver.SecretResolver)({}),
+          Layer.mock(BackgroundPolicy.BackgroundPolicy)({
+            shouldRunScopeWork: () => Effect.succeed(false),
+          }),
+          Layer.succeed(
+            HttpClient.HttpClient,
+            HttpClient.make(() => Effect.die("Unexpected network request")),
+          ),
+          NodeCrypto.layer,
+        ),
+      ),
+    );
+    yield* sources.refreshProvider(kimiId);
+    expect(invalidated).toBe(1);
+    expect(UsageLimitSources.providerSourceResetAt(yield* sources.current, kimiId, null, NOW)).toBe(
+      at(5),
+    );
   }),
 );

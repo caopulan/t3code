@@ -3,6 +3,7 @@ import {
   ClaudeSettings,
   CodexSettings,
   isProviderDriverKind,
+  PROVIDER_DISPLAY_NAMES,
   ProviderDriverKind,
 } from "@t3tools/contracts";
 import { acpRegistryClient } from "@t3tools/provider-acp-registry/client";
@@ -61,6 +62,10 @@ export const providerClients = makeProviderClientRegistry([
 
 export function getProviderClient(driver: string | null | undefined) {
   return isProviderDriverKind(driver) ? providerClients.get(driver) : undefined;
+}
+
+export function getProviderDisplayName(driver: ProviderDriverKind): string {
+  return providerClients.get(driver)?.label ?? PROVIDER_DISPLAY_NAMES[driver] ?? driver;
 }
 
 export function resolveModelShortName(

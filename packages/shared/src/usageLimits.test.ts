@@ -1781,6 +1781,36 @@ describe("/usage-limits", () => {
     expect(sourceOnly?.notices).toEqual(["Accounts: token expired"]);
   });
 
+  it("uses the quota of the bound registry instance without sharing it with other agents", () => {
+    const kimi = provider({
+      driver: ProviderDriverKind.make("acpRegistry"),
+      instanceId: ProviderInstanceId.make("work-kimi"),
+    });
+    const other = provider({ ...kimi, instanceId: ProviderInstanceId.make("other-agent") });
+    const source = {
+      id: UsageLimitSourceId.make("provider:work-kimi"),
+      kind: "provider" as const,
+      providerInstanceId: kimi.instanceId,
+      label: "Kimi Code",
+      checkedAt: limits.checkedAt,
+      accounts: [{ id: "work", driver: ProviderDriverKind.make("kimi"), usageLimits: limits }],
+    };
+    const providers = [kimi, other];
+    expect(withUsageLimitsCommands(providers, [source]).map((p) => p.slashCommands.length)).toEqual(
+      [1, 0],
+    );
+    expect(
+      collectProviderUsageLimits(kimi.instanceId, providers, [source], now)?.accounts,
+    ).toMatchObject([{ instanceId: kimi.instanceId, limits }]);
+    expect(collectProviderUsageLimits(other.instanceId, providers, [source], now)).toBeNull();
+    expect(
+      sameUsageLimitCommandCoverage(
+        [source],
+        [{ ...source, providerInstanceId: other.instanceId }],
+      ),
+    ).toBe(false);
+  });
+
   it("advertises global and workspace commands only for providers present in Limits", () => {
     const withWorkspace = provider({
       workspaceSnapshots: [

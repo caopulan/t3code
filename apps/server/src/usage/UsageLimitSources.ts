@@ -5,10 +5,12 @@ import {
   type UsageLimitSourceConsumeResetCreditInput,
   type ProviderConsumeResetCreditResult,
   type ProviderDriverKind,
+  type ProviderInstanceId,
   type ServerSettings,
+  type ServerProviderUsageLimits,
   UsageLimitSourceConfig,
   settingsSecretLiteral,
-  type UsageLimitSourceId,
+  UsageLimitSourceId,
   type UsageLimitSourceSnapshot,
 } from "@t3tools/contracts";
 import { resolveServerBackgroundActivitySettings } from "@t3tools/shared/backgroundActivitySettings";
@@ -34,6 +36,8 @@ import { resolveSettingsSecrets } from "../secrets/settingsSecretValue.ts";
 import * as Settings from "../serverSettings.ts";
 import { windowLimitsModel } from "../provider/claudeUsageLimits.ts";
 import { makeCliproxyApi } from "./cliproxyApi.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 
 const decodeHttpQuotaJson = Schema.decodeUnknownEffect(Schema.fromJsonString(HttpQuotaResponse));
 const decodeHttpQuotaResponse = Effect.fn("UsageLimitSources.decodeHttpQuotaResponse")(function* (
@@ -68,6 +72,7 @@ export class UsageLimitSources extends Context.Service<
     readonly current: Effect.Effect<ReadonlyArray<UsageLimitSourceSnapshot>>;
     readonly streamChanges: Stream.Stream<ReadonlyArray<UsageLimitSourceSnapshot>>;
     readonly refresh: Effect.Effect<void>;
+    readonly refreshProvider: (providerInstanceId: ProviderInstanceId) => Effect.Effect<void>;
     readonly consumeResetCredit: (
       input: UsageLimitSourceConsumeResetCreditInput,
     ) => Effect.Effect<ProviderConsumeResetCreditResult, UsageLimitSourceError>;
@@ -95,7 +100,10 @@ function keepLastGoodReadings(
   return next.map((source) => {
     // Auth file names can be reused, so only the same hub and login may lend a reading.
     const before = previous.find(
-      (candidate) => candidate.id === source.id && candidate.endpoint === source.endpoint,
+      (candidate) =>
+        candidate.id === source.id &&
+        candidate.kind === source.kind &&
+        candidate.endpoint === source.endpoint,
     );
     if (!before) return source;
     return {
@@ -131,6 +139,7 @@ function missingManagementKey(config: UsageLimitSourceConfig): string {
 export const make = Effect.gen(function* () {
   const api = yield* makeCliproxyApi;
   const http = yield* HttpClient.HttpClient;
+  const instances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
   const settingsService = yield* Settings.ServerSettingsService;
   const secrets = yield* SecretResolver.SecretResolver;
   const backgroundPolicy = yield* BackgroundPolicy.BackgroundPolicy;
@@ -221,20 +230,85 @@ export const make = Effect.gen(function* () {
 
   // Serialize refreshes so slow old-settings reads cannot resurrect removed sources after newer refreshes.
   const refreshLock = yield* Semaphore.make(1);
-  const refresh = Effect.gen(function* () {
+  const providerReadings = new WeakMap<
+    NonNullable<ProviderInstance["quotaSource"]>,
+    ServerProviderUsageLimits
+  >();
+  const readConfiguredSources = Effect.gen(function* () {
     const settings = yield* settingsService.getSettings.pipe(
       Effect.orElseSucceed((): ServerSettings | null => null),
     );
     const entries = Object.entries(settings?.usageLimitSources ?? {}).filter(
       ([, config]) => config.enabled,
     );
-    const snapshots = yield* Effect.forEach(
+    return yield* Effect.forEach(
       entries,
       ([id, config]) => readSource(id as UsageLimitSourceId, config),
       { concurrency: "unbounded" },
     );
-    yield* publish(keepLastGoodReadings(yield* Ref.get(stateRef), snapshots));
-  }).pipe(refreshLock.withPermits(1), Effect.ignoreCause({ log: true }));
+  });
+  const readProviderSource = Effect.fnUntraced(function* (
+    instance: ProviderInstance,
+    source: NonNullable<ProviderInstance["quotaSource"]>,
+    fresh: boolean,
+  ) {
+    if (fresh && source.invalidate) yield* source.invalidate;
+    const saved = fresh ? undefined : providerReadings.get(source);
+    const limits = saved ?? (yield* source.read);
+    providerReadings.set(source, limits);
+    return {
+      id: UsageLimitSourceId.make(`provider:${instance.instanceId}`),
+      kind: "provider",
+      providerInstanceId: instance.instanceId,
+      label: instance.displayName ?? source.label,
+      checkedAt: limits.checkedAt,
+      accounts: [{ id: instance.instanceId, driver: source.driver, usageLimits: limits }],
+    } satisfies UsageLimitSourceSnapshot;
+  });
+  const refreshSources = Effect.fn("UsageLimitSources.refresh")(
+    function* (changed: "all" | "providers" | "configured") {
+      const previous = yield* Ref.get(stateRef);
+      const hubReads =
+        changed === "providers"
+          ? Effect.succeed(previous.filter((source) => source.kind !== "provider"))
+          : readConfiguredSources;
+      const providers = yield* instances.listInstances;
+      const providerReads = Effect.forEach(
+        providers.flatMap((instance) =>
+          instance.enabled && instance.quotaSource
+            ? [{ instance, source: instance.quotaSource }]
+            : [],
+        ),
+        ({ instance, source }) => readProviderSource(instance, source, changed === "all"),
+        { concurrency: 2 },
+      );
+      const [hubs, native] = yield* Effect.all([hubReads, providerReads], { concurrency: 2 });
+      yield* publish(keepLastGoodReadings(previous, [...hubs, ...native]));
+    },
+    refreshLock.withPermits(1),
+    Effect.ignoreCause({ log: true }),
+  );
+  const refresh = refreshSources("all");
+  const refreshProvider = Effect.fn("UsageLimitSources.refreshProvider")(
+    function* (providerInstanceId: ProviderInstanceId) {
+      const instance = yield* instances.getInstance(providerInstanceId);
+      if (!instance?.enabled || !instance.quotaSource) return;
+      const snapshot = yield* readProviderSource(instance, instance.quotaSource, true);
+      const previous = yield* Ref.get(stateRef);
+      const next = previous.some(
+        (source) => source.kind === "provider" && source.providerInstanceId === providerInstanceId,
+      )
+        ? previous.map((source) =>
+            source.kind === "provider" && source.providerInstanceId === providerInstanceId
+              ? snapshot
+              : source,
+          )
+        : [...previous, snapshot];
+      yield* publish(keepLastGoodReadings(previous, next));
+    },
+    refreshLock.withPermits(1),
+    Effect.ignoreCause({ log: true }),
+  );
 
   // Shares the refresh lock so a stale in-flight read cannot overwrite a redemption.
   const consumeResetCredit = Effect.fn("UsageLimitSources.consumeResetCredit")(function* (
@@ -261,14 +335,20 @@ export const make = Effect.gen(function* () {
     // A redemption changes the reading, so a refused re-read must not bring back the one before it.
     const snapshot = yield* readSource(input.sourceId, config);
     const previous = yield* Ref.get(stateRef);
-    yield* publish(previous.map((source) => (source.id === input.sourceId ? snapshot : source)));
+    yield* publish(
+      previous.map((source) =>
+        source.kind === "cliproxy" && source.id === input.sourceId ? snapshot : source,
+      ),
+    );
     return result;
   }, refreshLock.withPermits(1));
 
   yield* settingsService.streamChanges.pipe(
     Stream.map((settings) => settings.usageLimitSources),
     Stream.changes,
-    Stream.runForEach(() => refresh),
+    Stream.map(() => "configured" as const),
+    Stream.merge(instances.streamChanges.pipe(Stream.map(() => "providers" as const))),
+    Stream.runForEach(refreshSources),
     Effect.forkScoped,
   );
 
@@ -292,12 +372,13 @@ export const make = Effect.gen(function* () {
     ),
   ).pipe(Effect.forkScoped);
 
-  yield* refresh.pipe(Effect.forkScoped);
+  yield* refreshSources("configured").pipe(Effect.forkScoped);
 
   return {
     current: Ref.get(stateRef),
     consumeResetCredit,
     refresh,
+    refreshProvider,
     get streamChanges() {
       return Stream.unwrap(
         Effect.gen(function* () {
@@ -316,6 +397,42 @@ export const layer = Layer.effect(UsageLimitSources, make).pipe(
   Layer.provide(SecretResolverLayer.layer),
 );
 
+const PROVIDER_RESET_REUSE_WINDOW_MS = 5_000;
+
+function windowKindFromMessage(
+  message: string | undefined,
+): "session" | "weekly" | "monthly" | null {
+  if (!message) return null;
+  if (/\b5[- ]hour\b/i.test(message)) return "session";
+  if (/\b(?:7[- ]day|weekly)\b/i.test(message)) return "weekly";
+  if (/\bmonthly\b/i.test(message)) return "monthly";
+  return null;
+}
+
+function accountResetAt(
+  account: Pick<UsageLimitSourceSnapshot["accounts"][number], "driver" | "usageLimits">,
+  model: string | null,
+  now: number,
+  message?: string,
+): number | null {
+  // An unread account may be the one still blocked, so its refill is unknown.
+  if (account.usageLimits.unavailable) return null;
+  const eligible = account.usageLimits.windows.filter((window) => windowLimitsModel(window, model));
+  let spent = eligible.filter((window) => window.usedPercent >= 100);
+  if (spent.length === 0) {
+    // A quota refusal can arrive while the reported ratio is just under 100%.
+    const hintedKind = windowKindFromMessage(message);
+    if (hintedKind !== null) {
+      spent = eligible.filter((window) => window.kind === hintedKind && window.resetsAt != null);
+    }
+  }
+  if (spent.length === 0) return null;
+  const resets = spent.map((window) => Date.parse(window.resetsAt ?? ""));
+  if (resets.some((reset) => !Number.isFinite(reset))) return null;
+  const recoversAt = Math.max(...resets);
+  return recoversAt <= now ? null : recoversAt;
+}
+
 /** A hub returns a usage limit only when every account it routes the model to is spent. */
 export function hubPoolResetAt(
   sources: ReadonlyArray<UsageLimitSourceSnapshot>,
@@ -326,16 +443,28 @@ export function hubPoolResetAt(
   let earliest: number | null = null;
   const routes = hubRoutes(sources, driver, model);
   for (const account of sources.flatMap((source) => source.accounts).filter(routes)) {
-    // An unread account may be the one still blocked, so its refill is unknown.
-    if (account.usageLimits.unavailable) return null;
-    const spent = account.usageLimits.windows.filter(
-      (window) => window.usedPercent >= 100 && windowLimitsModel(window, model),
-    );
-    if (spent.length === 0) return null;
-    const resets = spent.map((window) => Date.parse(window.resetsAt ?? ""));
-    if (resets.some((reset) => !Number.isFinite(reset))) return null;
-    const recoversAt = Math.max(...resets);
-    if (recoversAt <= now) return null;
+    const recoversAt = accountResetAt(account, model, now);
+    if (recoversAt === null) return null;
+    earliest = earliest === null ? recoversAt : Math.min(earliest, recoversAt);
+  }
+  return earliest === null ? null : DateTime.formatIso(DateTime.makeUnsafe(earliest));
+}
+
+/** A provider instance's own quota source knows when its exhausted window resets. */
+export function providerSourceResetAt(
+  sources: ReadonlyArray<UsageLimitSourceSnapshot>,
+  providerInstanceId: ProviderInstanceId,
+  model: string | null,
+  now: number,
+  message?: string,
+): string | null {
+  const matching = sources.filter(
+    (source) => source.kind === "provider" && source.providerInstanceId === providerInstanceId,
+  );
+  let earliest: number | null = null;
+  for (const account of matching.flatMap((source) => source.accounts)) {
+    const recoversAt = accountResetAt(account, model, now, message);
+    if (recoversAt === null) return null;
     earliest = earliest === null ? recoversAt : Math.min(earliest, recoversAt);
   }
   return earliest === null ? null : DateTime.formatIso(DateTime.makeUnsafe(earliest));
@@ -347,8 +476,16 @@ export class UsageLimitResetFallback extends Context.Reference<{
     endpoint: string,
     model: string | null,
   ) => Effect.Effect<string | null>;
+  readonly providerResetAt?: (
+    providerInstanceId: ProviderInstanceId,
+    model: string | null,
+    message?: string,
+  ) => Effect.Effect<string | null>;
 }>("t3/usage/UsageLimitResetFallback", {
-  defaultValue: () => ({ resetAt: () => Effect.succeed(null) }),
+  defaultValue: () => ({
+    resetAt: () => Effect.succeed(null),
+    providerResetAt: () => Effect.succeed(null),
+  }),
 }) {}
 
 export const layerResetFallback = Layer.effect(
@@ -371,6 +508,45 @@ export const layerResetFallback = Layer.effect(
           DateTime.toEpochMillis(yield* DateTime.now),
         );
       }),
+      providerResetAt: Effect.fn("UsageLimitResetFallback.providerResetAt")(
+        function* (providerInstanceId, model, message) {
+          const nowBefore = DateTime.toEpochMillis(yield* DateTime.now);
+          const current = yield* sources.current;
+          const matching = current.filter(
+            (source) =>
+              source.kind === "provider" && source.providerInstanceId === providerInstanceId,
+          );
+          if (
+            matching.length > 0 &&
+            matching.every((source) => {
+              const checkedMs = Date.parse(source.checkedAt);
+              return (
+                Number.isFinite(checkedMs) &&
+                nowBefore - checkedMs <= PROVIDER_RESET_REUSE_WINDOW_MS
+              );
+            })
+          ) {
+            const recent = providerSourceResetAt(
+              matching,
+              providerInstanceId,
+              model,
+              nowBefore,
+              message,
+            );
+            if (recent !== null) return recent;
+          }
+          yield* sources
+            .refreshProvider(providerInstanceId)
+            .pipe(Effect.timeout("10 seconds"), Effect.ignore);
+          return providerSourceResetAt(
+            yield* sources.current,
+            providerInstanceId,
+            model,
+            DateTime.toEpochMillis(yield* DateTime.now),
+            message,
+          );
+        },
+      ),
     };
   }),
 );

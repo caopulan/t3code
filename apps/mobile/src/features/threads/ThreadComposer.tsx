@@ -382,6 +382,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       selectedProviderStatus.driver,
       props.serverConfig?.providers ?? [],
       props.serverConfig?.usageLimitSources ?? [],
+      selectedProviderStatus.instanceId,
     );
   const draftRunsLocally = composerRunsDraftLocally({
     text: draftMessage,

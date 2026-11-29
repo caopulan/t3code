@@ -352,6 +352,116 @@ it.effect("takes a hub's reset for an unreset usage_limit, then refreshes the sn
   }),
 );
 
+it.effect(
+  "looks up usageLimitResetAt from a provider's quota source when no hub endpoint is set",
+  () =>
+    Effect.gen(function* () {
+      const adapter = yield* ProviderAdapter.ProviderAdapterV2.pipe(
+        Effect.provide(
+          Layer.mock(ProviderAdapter.ProviderAdapterV2)({
+            instanceId: ProviderInstanceId.make("kimi-code-1"),
+            driver: ProviderDriverKind.make("acpRegistry"),
+          }),
+        ),
+      );
+      const instance: ProviderInstance = {
+        instanceId: ProviderInstanceId.make("kimi-code-1"),
+        driverKind: ProviderDriverKind.make("acpRegistry"),
+        continuationIdentity: {
+          driverKind: ProviderDriverKind.make("acpRegistry"),
+          continuationKey: "kimi-code-1",
+        },
+        enabled: true,
+        displayName: "Kimi Code",
+        orchestrationAdapter: adapter,
+        quotaSource: {
+          driver: ProviderDriverKind.make("kimi"),
+          label: "Kimi Code",
+          read: Effect.die("unused"),
+        },
+        textGeneration: {
+          generateBranchName: () => Effect.die("unused"),
+          generateCommitMessage: () => Effect.die("unused"),
+          generatePrContent: () => Effect.die("unused"),
+          generateThreadTitle: () => Effect.die("unused"),
+          generateReviewGuide: () => Effect.die("unused"),
+          generateTranscriptionPostProcessing: () => Effect.die("unused"),
+        },
+        snapshot: {
+          getSnapshot: Effect.succeed({
+            auth: { status: "authenticated" },
+          } as ServerProvider),
+          refresh: Effect.die("unused"),
+          resolveMaintenance: () => Effect.die("unused"),
+          applyUsageLimits: () => Effect.die("unused"),
+          streamChanges: Stream.empty,
+        },
+      };
+      const providerLookups: Array<[ProviderInstanceId, string | null, string | undefined]> = [];
+      const instances = Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
+        getInstance: (id) => Effect.succeed(id === instance.instanceId ? instance : undefined),
+      });
+      yield* Effect.gen(function* () {
+        const now = yield* DateTime.now;
+        const eventSink = yield* EventSink.EventSinkV2;
+        const ingestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const threadEvent = yield* threadCreatedEvent(now);
+        yield* eventSink.write({ events: [threadEvent] });
+        const stored = yield* ingestor.ingestNormalized({
+          providerSessionId: yield* idAllocator.allocate.providerSession({
+            providerInstanceId: instance.instanceId,
+            threadId: threadEvent.threadId,
+          }),
+          providerInstanceId: instance.instanceId,
+          threadId: threadEvent.threadId,
+          event: {
+            type: "turn.terminal",
+            driver: instance.driverKind,
+            providerThreadId: idAllocator.derive.providerThread({
+              driver: instance.driverKind,
+              nativeThreadId: "kimi-limited",
+            }),
+            providerTurnId: idAllocator.derive.providerTurn({
+              driver: instance.driverKind,
+              nativeTurnId: "kimi-5h",
+            }),
+            runOrdinal: 1,
+            failureItemOrdinal: 1,
+            status: "failed",
+            failure: makeProviderFailure({
+              class: "usage_limit",
+              code: "provider.api_error",
+              message: "You've reached your 5-hour usage limit.",
+            }),
+            threadDisposition: "reusable",
+          },
+        });
+        assert.equal(stored.length, 1);
+        const event = stored[0]?.event;
+        assert.equal(
+          event?.type === "turn-item.updated" && event.payload.type === "error"
+            ? event.payload.failure.resetAt
+            : undefined,
+          "2026-11-29T13:00:00.000Z",
+        );
+        assert.deepEqual(providerLookups, [
+          [instance.instanceId, "gpt-5.4", "You've reached your 5-hour usage limit."],
+        ]);
+      }).pipe(
+        Effect.provide(makeLayerTest(layerTestEventSink, instances)),
+        Effect.provideService(UsageLimitResetFallback, {
+          resetAt: () => Effect.die("hub resetAt should not be called"),
+          providerResetAt: (providerInstanceId, model, message) =>
+            Effect.sync(() => {
+              providerLookups.push([providerInstanceId, model, message]);
+              return "2026-11-29T13:00:00.000Z";
+            }),
+        }),
+      );
+    }),
+);
+
 it.effect("records accepted billed turn usage once without billing the context window", () => {
   const recorded: Array<ProviderUsageAnalytics.ProviderTurnReport> = [];
   const layerAnalytics = Layer.succeed(ProviderUsageAnalytics.ProviderTurnAnalytics, {

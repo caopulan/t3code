@@ -434,12 +434,20 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
         merge(hubRowKey(resolveKey, environmentId, source, account), {
           key,
           driver: account.driver,
-          displayName: account.email ? null : hubAccountName(account),
+          displayName:
+            source.kind === "provider"
+              ? source.label
+              : account.email
+                ? null
+                : hubAccountName(account),
           email: account.email,
           plan: account.plan,
           accentColor: undefined,
-          environments: [],
-          sourceLabel,
+          environments:
+            source.kind === "provider"
+              ? [{ environmentId, label: presentation.entry.target.label }]
+              : [],
+          sourceLabel: source.kind === "provider" ? null : sourceLabel,
           redeem: account.usageLimits.resetCredits?.nextCreditId
             ? {
                 environmentId,
@@ -849,12 +857,14 @@ export function hasProviderUsageLimits(
   driver: ServerProvider["driver"],
   providers: readonly ServerProvider[],
   sources: UsageLimitSourceSnapshots,
+  instanceId?: ProviderInstanceId | null,
 ): boolean {
   return (
     providersWithLimits(providers).some((provider) => provider.driver === driver) ||
-    sources.some(
-      (source) =>
-        source.accounts.some((account) => account.driver === driver) || unreadableHub(source),
+    sources.some((source) =>
+      source.kind === "provider"
+        ? instanceId != null && source.providerInstanceId === instanceId
+        : source.accounts.some((account) => account.driver === driver) || unreadableHub(source),
     )
   );
 }
@@ -866,7 +876,11 @@ export function sameUsageLimitCommandCoverage(
   const coverage = (sources: UsageLimitSourceSnapshots) =>
     new Set(
       sources.flatMap((source) =>
-        unreadableHub(source) ? ["*"] : source.accounts.map((account) => String(account.driver)),
+        source.kind === "provider"
+          ? [`instance:${source.providerInstanceId}`]
+          : unreadableHub(source)
+            ? ["*"]
+            : source.accounts.map((account) => String(account.driver)),
       ),
     );
   const before = coverage(previous);
@@ -881,11 +895,23 @@ export function withUsageLimitsCommands(
 ): ServerProvider[] {
   const supportedDrivers = new Set([
     ...providersWithLimits(providers).map((provider) => provider.driver),
-    ...sources.flatMap((source) => source.accounts.map((account) => account.driver)),
+    ...sources.flatMap((source) =>
+      source.kind === "provider" ? [] : source.accounts.map((account) => account.driver),
+    ),
   ]);
+  const supportedInstances = new Set(
+    sources.flatMap((source) =>
+      source.kind === "provider" && source.providerInstanceId ? [source.providerInstanceId] : [],
+    ),
+  );
   const unreadableSource = sources.some(unreadableHub);
   return providers.map((provider) => {
-    if (!unreadableSource && !supportedDrivers.has(provider.driver)) return provider;
+    if (
+      !unreadableSource &&
+      !supportedDrivers.has(provider.driver) &&
+      !supportedInstances.has(provider.instanceId)
+    )
+      return provider;
     const commands = (items: readonly ServerProviderSlashCommand[]) => [
       ...items.filter((command) => command.name !== USAGE_LIMITS_COMMAND.name),
       USAGE_LIMITS_COMMAND,
@@ -943,12 +969,30 @@ export function hubRoutes(
 export function collectProviderUsageLimits(
   instanceId: ProviderInstanceId,
   providers: readonly ServerProvider[],
-  sources: UsageLimitSourceSnapshots,
+  allSources: UsageLimitSourceSnapshots,
   now: number,
   model: string | null = null,
 ): UsageLimitsReport | null {
   const selected = providers.find((provider) => provider.instanceId === instanceId);
   if (!selected) return null;
+  const bound = allSources.find(
+    (source) => source.kind === "provider" && source.providerInstanceId === instanceId,
+  );
+  if (bound) {
+    return {
+      createdAt: DateTime.formatIso(DateTime.makeUnsafe(now)),
+      accounts: bound.accounts.map((account) => ({
+        id: account.id,
+        instanceId,
+        driver: account.driver,
+        displayName: bound.label,
+        label: bound.label,
+        limits: account.usageLimits,
+      })),
+      notices: bound.error ? [bound.error] : [],
+    };
+  }
+  const sources = allSources.filter((source) => source.kind !== "provider");
   // Only an instance sent to a hub is known to reach the accounts that hub routes its model to.
   const hubs = instanceHubs(selected, sources);
   const routes =

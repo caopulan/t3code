@@ -341,6 +341,7 @@ export const acpRegistryManagedBinaryDirectories = Effect.fn("acpRegistryManaged
   function* (input: {
     readonly cacheDir: string;
     readonly toolsDir: string;
+    readonly agentId?: string;
     readonly platform: NodeJS.Platform;
     readonly architecture: NodeJS.Architecture;
   }): Effect.fn.Return<ReadonlyArray<string>, never, FileSystem.FileSystem | Path.Path> {
@@ -355,6 +356,7 @@ export const acpRegistryManagedBinaryDirectories = Effect.fn("acpRegistryManaged
     const directories: Array<string> = [];
 
     for (const receiptFile of (yield* listDirectories(packageReceiptsDirectory)).toSorted()) {
+      if (input.agentId !== undefined && !receiptFile.startsWith(`${input.agentId}-`)) continue;
       const receipt = yield* fileSystem
         .readFileString(path.join(packageReceiptsDirectory, receiptFile))
         .pipe(
@@ -363,6 +365,7 @@ export const acpRegistryManagedBinaryDirectories = Effect.fn("acpRegistryManaged
         );
       if (
         Option.isSome(receipt) &&
+        (input.agentId === undefined || receipt.value.agentId === input.agentId) &&
         receipt.value.binDirectory ===
           path.join(
             installsDirectory,
@@ -400,6 +403,7 @@ export const acpRegistryManagedBinaryDirectories = Effect.fn("acpRegistryManaged
       ),
     );
     for (const agent of (yield* listDirectories(installsDirectory)).toSorted()) {
+      if (input.agentId !== undefined && agent !== input.agentId) continue;
       const versions = (yield* listDirectories(path.join(installsDirectory, agent))).toSorted(
         (left, right) => right.localeCompare(left, undefined, { numeric: true }),
       );

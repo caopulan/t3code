@@ -1,8 +1,10 @@
-import type { UsageProviderKind } from "@t3tools/contracts";
-
-import { ProviderDriverKind } from "@t3tools/contracts";
+import { KIMI_CODE_DISPLAY_NAME, ProviderDriverKind, UsageProviderKind } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
 
 import type { UsageMetric } from "./usageShortcuts";
+
+export const UsageFilterProvider = Schema.Union([UsageProviderKind, Schema.Literal("kimi")]);
+export type UsageFilterProvider = typeof UsageFilterProvider.Type;
 
 type UsageProviderPresentation = {
   readonly label: string;
@@ -47,9 +49,15 @@ export const PROVIDER_PRESENTATION = {
     color: "#0866ff",
     driverKind: ProviderDriverKind.make("muse"),
   },
-} satisfies Record<UsageProviderKind, UsageProviderPresentation>;
+  kimi: {
+    label: KIMI_CODE_DISPLAY_NAME,
+    color: "var(--foreground)",
+    driverKind: ProviderDriverKind.make("kimi"),
+  },
+} satisfies Record<UsageFilterProvider, UsageProviderPresentation>;
 
-export const PROVIDER_ORDER = Object.keys(PROVIDER_PRESENTATION) as UsageProviderKind[];
+export const LIMIT_PROVIDER_ORDER = Object.keys(PROVIDER_PRESENTATION) as UsageFilterProvider[];
+export const PROVIDER_ORDER = LIMIT_PROVIDER_ORDER.filter(Schema.is(UsageProviderKind));
 
 export function providersWithUsage(
   totals: readonly {

@@ -16,8 +16,12 @@ import type {
   ProviderUsageReaderEnv,
 } from "@t3tools/provider-core/server/driver";
 import { KiroDriver, type KiroDriverEnv } from "@t3tools/provider-kiro/server";
+import * as Effect from "effect/Effect";
+import type { HttpClient } from "effect/http";
+import { makeKimiCodeQuotaSource } from "../usage/kimiCodeQuota.ts";
 
 export type BuiltInDriversEnv =
+  | HttpClient.HttpClient
   | AcpRegistryDriverEnv
   | AntigravityDriverEnv
   | ClaudeDriverEnv
@@ -41,7 +45,16 @@ export const BUILT_IN_DRIVERS: ReadonlyArray<AnyProviderDriver<BuiltInDriversEnv
   KiroDriver,
   PiDriver,
   MuseDriver,
-  AcpRegistryDriver,
+  {
+    ...AcpRegistryDriver,
+    create: Effect.fn("AcpRegistry.createWithQuota")(function* (
+      input: Parameters<typeof AcpRegistryDriver.create>[0],
+    ) {
+      const instance = yield* AcpRegistryDriver.create(input);
+      const quotaSource = yield* makeKimiCodeQuotaSource(input);
+      return quotaSource ? { ...instance, quotaSource } : instance;
+    }),
+  },
 ];
 
 export type BuiltInUsageReadersEnv =
